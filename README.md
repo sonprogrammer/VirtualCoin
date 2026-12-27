@@ -2,6 +2,9 @@
 
 <a href="https://virtualcoinn.onrender.com/" target="_blank">VirtualCoin site</a>
 <!-- ⚠️ 2026년 10월 기준, Render 무료 사용량 소진으로 프론트엔드 및 백엔드 서버가 일시 중단(Suspended)되어 현재 서비스 이용이 불가능합니다. ⚠️ -->
+
+**🗓️ 최근 업데이트 (2026년 10월)** : 실시간 시세 안정화, 로그인·보안 개선, UI 개선 및 버그 수정
+
 ---
 ## 시연 영상
 https://github.com/user-attachments/assets/a10e150b-8cd0-4ed7-a72d-9aa7316162cd
@@ -88,3 +91,18 @@ https://github.com/user-attachments/assets/a10e150b-8cd0-4ed7-a72d-9aa7316162cd
 - i realized the importance of UI/UX again and learned the necessity of contiuous refactoring and design improvement to enhance user experience 
 
 
+---
+
+## 🗓️ Updates
+### 2026년 10월
+- **실시간 시세 안정화**
+  - WebSocket 연결이 끊기면 자동으로 재연결하고, 재연결 후 REST API로 최신 시세를 다시 동기화
+  - 여러 코인의 시세가 동시에 들어올 때 일부 업데이트가 누락되던 문제 해결
+  - 시세 동기화 로직 테스트 추가 (Vitest)
+- **로그인 / 보안 개선**
+  - 카카오 로그인을 인가 코드 방식으로 변경하고 로그인 오류 수정
+  - 자산·주문·거래내역 API가 요청으로 받은 userId 대신 토큰의 사용자 정보를 사용하도록 변경
+- **UI 개선 및 버그 수정**
+  - 시세 로딩 스켈레톤, 로그인 확인 화면 추가
+  - 시세가 없는 코인 때문에 발생하던 검색창 오류 수정
+  - 모바일 코인 목록에 거래대금 정렬 적용, 스크롤 및 하단 여백 문제 수정
