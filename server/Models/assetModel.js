@@ -30,7 +30,7 @@ const AssetSchema = new mongoose.Schema({
             required: true
         }
     }]
-})
+}, { optimisticConcurrency: true })
 
 const Asset = mongoose.model('Asset', AssetSchema)
 module.exports = Asset

@@ -4,6 +4,17 @@ const { getCurrentPrice } = require("../utils/getTradePrice");
 const Transaction = require("../Models/transactionModel");
 
 
+const retryOnConflict = async(task) => {
+  while(true){
+    try {
+      return await task()
+    } catch (error) {
+      if(error.name !== 'VersionError') throw error
+    }
+  }
+}
+
+
 // *실시간 가격체크 후 체결
 const checkOrder = async(userId, order) => {
   const currentPrice = getCurrentPrice(order.coinMarket)
@@ -30,9 +41,9 @@ const processOrder = async(userId, order) => {
   const { coinMarket: market, orderPrice, orderQuantity: amount, type } = order
 
   try {
-    let userAsset = await Asset.findOne({userId})
+    const asset = await Asset.findOne({userId})
 
-    if(type === 'SELL' && !userAsset?.coins.some(c => c.market === market)){
+    if(type === 'SELL' && !asset?.coins.some(c => c.market === market)){
       return
     }
 
@@ -45,51 +56,54 @@ const processOrder = async(userId, order) => {
       return
     }
 
-    if(type === 'BUY'){
-      if(!userAsset){
-        userAsset = new Asset({
-          userId,
-          coins: [{
-            market,
-            name: order.coinKName,
-            amount,
-            avgBuyPrice: orderPrice,
-            
-          }]
-        })
-        await userAsset.save()
+    await retryOnConflict(async() => {
+      let userAsset = await Asset.findOne({userId})
 
-      }else{
-        const isAlreadyCheck = userAsset.coins.findIndex(c => c.market === market)
-        if(isAlreadyCheck === -1){
-          userAsset.coins.push({
-            market,
-            name: order.coinKName,
-            amount,
-            avgBuyPrice: orderPrice
+      if(type === 'BUY'){
+        if(!userAsset){
+          userAsset = new Asset({
+            userId,
+            coins: [{
+              market,
+              name: order.coinKName,
+              amount,
+              avgBuyPrice: orderPrice,
+            
+            }]
           })
+          await userAsset.save()
+
         }else{
-          const isAlreadyIn = userAsset.coins[isAlreadyCheck]
-          isAlreadyIn.amount += amount
-          isAlreadyIn.avgBuyPrice = (((isAlreadyIn.avgBuyPrice * isAlreadyIn.amount) + (orderPrice*amount)) / (amount+isAlreadyIn.amount))
+          const isAlreadyCheck = userAsset.coins.findIndex(c => c.market === market)
+          if(isAlreadyCheck === -1){
+            userAsset.coins.push({
+              market,
+              name: order.coinKName,
+              amount,
+              avgBuyPrice: orderPrice
+            })
+          }else{
+            const isAlreadyIn = userAsset.coins[isAlreadyCheck]
+            isAlreadyIn.avgBuyPrice = (((isAlreadyIn.avgBuyPrice * isAlreadyIn.amount) + (orderPrice*amount)) / (amount+isAlreadyIn.amount))
+            isAlreadyIn.amount += amount
+          }
+          await userAsset.save()
+
         }
+      }else if(type === 'SELL'){
+        const coinIndex = userAsset.coins.findIndex(c => c.market === market)
+        //*코인량 감소
+        userAsset.coins[coinIndex].amount -= amount
+        //*현금 추가
+        const getCash = amount * orderPrice
+        userAsset.cash = (userAsset.cash || 0) + getCash
+
         await userAsset.save()
 
       }
-    }else if(type === 'SELL'){
-      const coinIndex = userAsset.coins.findIndex(c => c.market === market)
-      //*코인량 감소
-      userAsset.coins[coinIndex].amount -= amount
-      //*현금 추가
-      const getCash = amount * orderPrice
-      userAsset.cash = (userAsset.cash || 0) + getCash
-
-      await userAsset.save()
-
-    }
+    })
 
     // *거래내역 모델에 추가
-    const transaction = await Transaction.findOne({userId})
     const newTransaction = {
       market,
       type,
@@ -100,16 +114,11 @@ const processOrder = async(userId, order) => {
       completedTime: new Date()
     }
 
-    if(!transaction){
-      const newTransactionDC = new Transaction({
-        userId,
-        coins: [newTransaction]
-      })
-      await newTransactionDC.save()
-    }else{
-      transaction.coins.unshift(newTransaction)
-      await transaction.save()
-    }
+    await Transaction.updateOne(
+      { userId },
+      { $push: { coins: { $each: [newTransaction], $position: 0 } } },
+      { upsert: true }
+    )
 
   } catch (error) {
     console.error('errorro', error)
@@ -152,18 +161,19 @@ const postBuyReserve = async (req, res) => {
     const market = req.params.coinId;
     const totalCost = amount * avgBuyPrice
 
-    const userAsset = await Asset.findOne({userId})
+    const failMessage = await retryOnConflict(async() => {
+      const userAsset = await Asset.findOne({userId})
 
-    if(!userAsset){
-      return res.status(404).json({message:'user Not found'})
+      if(!userAsset) return 'user Not found'
+      if(userAsset.cash < totalCost) return 'no money'
+
+      userAsset.cash -= totalCost
+      await userAsset.save()
+    })
+
+    if(failMessage){
+      return res.status(404).json({message: failMessage})
     }
-
-    if(userAsset.cash < totalCost){
-      return res.status(404).json({message: 'no money'})
-    }
-
-    userAsset.cash -= totalCost
-    await userAsset.save()
 
     let reserve = await Hold.findOne({ userId }).populate("userId");
 
@@ -275,11 +285,13 @@ const postDeleteOrder = async(req, res) => {
         return res.status(400).json({ message: "orderId must be an array" });
     }
       
-      const pending = await Hold.findOne({userId})
-      const userAsset = await Asset.findOne({userId})
-      
-      if(!userAsset){
-        return res.status(404).json({message: 'there is no user info'})
+      const pending = await Hold.findOneAndUpdate(
+        { userId },
+        { $pull: { orders: { _id: { $in: orderId }, status: 'PENDING' } } }
+      )
+
+      if(!pending){
+        return res.status(404).json({message: 'there is nno pending coins'})
       }
 
       const orderIds = new Set(orderId.map(id => id.toString()))
@@ -292,19 +304,13 @@ const postDeleteOrder = async(req, res) => {
         return acc + order.orderPrice * order.orderQuantity
       }, 0)
 
-      userAsset.cash += refund
-      await userAsset.save()
-      
+      await retryOnConflict(async() => {
+        const userAsset = await Asset.findOne({userId})
+        userAsset.cash += refund
+        await userAsset.save()
+      })
 
-      if(!pending){
-        return res.status(404).json({message: 'there is nno pending coins'})
-      }
-
-
-      pending.orders = pending.orders.filter(order => order.status !== 'PENDING' || !orderIds.has(order._id.toString()));
-      await pending.save();
-
-      return res.status(200).json({message: 'success', pending})
+      return res.status(200).json({message: 'success'})
       
     } catch (error) {
       // console.log(error)
