@@ -88,21 +88,25 @@ const webSocket = (server) => {
       socket.on("message", (data) => {
         if (upbitSocket !== socket) return;
         const message = data.toString();
+        let parsed;
 
         try {
-          const parsed = JSON.parse(message);
-
-          if (parsed.type === "ticker") {
-            lastTickerAt = Date.now();
-          }
+          parsed = JSON.parse(message);
         } catch (error) {
           console.warn("Upbit 메시지 파싱 실패", error);
+          return;
+        }
+
+        if (parsed.type === "ticker") {
+          lastTickerAt = Date.now();
         }
 
         wss.clients.forEach((client) => {
-          if (client.readyState === WebSocket.OPEN) {
-            client.send(message);
-          }
+          if (client.readyState !== WebSocket.OPEN) return;
+          if (parsed.type === "orderbook" && client.orderbookMarket !== parsed.code)
+            return;
+
+          client.send(message);
         });
       });
 
@@ -153,6 +157,18 @@ const webSocket = (server) => {
         type: isUpbitConnected ? "upstream_connected" : "upstream_disconnected",
       }),
     );
+
+    clientSocket.on("message", (data) => {
+      try {
+        const { type, market } = JSON.parse(data.toString());
+
+        if (type === "watch_orderbook") {
+          clientSocket.orderbookMarket = market;
+        }
+      } catch (error) {
+        console.warn("클라이언트 메시지 파싱 실패", error);
+      }
+    });
   });
 };
 
