@@ -2,9 +2,9 @@ const axios = require('axios')
 
 const getRestCoinsTicker = async(req, res) => {
     try {
-        const allCoins  = await axios.get('https://api.upbit.com/v1/market/all')
+        const allCoins  = await axios.get('https://api.upbit.com/v1/market/all', { timeout: 5000 })
         const krwCoins = allCoins.data.filter(coin => coin.market.startsWith("KRW-")).map(m=> m.market)
-        const tickerResponse = await axios.get(`https://api.upbit.com/v1/ticker?markets=${krwCoins}`)
+        const tickerResponse = await axios.get(`https://api.upbit.com/v1/ticker?markets=${krwCoins}`, { timeout: 5000 })
 
         
         const tickerMap = tickerResponse.data.reduce((acc, cur) => {

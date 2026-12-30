@@ -33,12 +33,12 @@ const webSocket = (server) => {
 
     isConnecting = true;
     try {
-      const res = await axios.get("https://api.upbit.com/v1/market/all");
+      const res = await axios.get("https://api.upbit.com/v1/market/all", { timeout: 5000 });
       const krwMarkets = res.data
                             .filter((item) => item.market.startsWith("KRW-"))
                             .map((item) => item.market);
 
-      const socket = new WebSocket("wss://api.upbit.com/websocket/v1");
+      const socket = new WebSocket("wss://api.upbit.com/websocket/v1", { handshakeTimeout: 5000 });
       let socketOpenedAt = null;
       upbitSocket = socket;
       isConnecting = false;

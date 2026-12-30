@@ -44,7 +44,7 @@ app.use('/api/holding', holdRouter)
 app.get('/api/coins/tickers', getRestCoinsTicker)
 app.get('/api/coins', async(req, res) => {
   try {
-    const response = await axios.get('https://api.upbit.com/v1/market/all')
+    const response = await axios.get('https://api.upbit.com/v1/market/all', { timeout: 5000 })
     const krwCoins = response.data.filter(coin => coin.market.startsWith("KRW-"));
     res.json(krwCoins)
 
@@ -70,7 +70,7 @@ app.get('/api/chart', async(req, res) => {
     }
     const params = { market, count}
     if(to) params.to = to
-    const response = await axios.get(url, {params});
+    const response = await axios.get(url, { params, timeout: 5000 });
 
     res.json(response.data)
   } catch (error) {
