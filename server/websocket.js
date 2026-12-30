@@ -1,5 +1,6 @@
 const WebSocket = require("ws");
 const axios = require("axios");
+const { setCurrentPrice, clearCurrentPrices } = require("./utils/getTradePrice");
 
 const webSocket = (server) => {
   const wss = new WebSocket.Server({ server });
@@ -99,6 +100,7 @@ const webSocket = (server) => {
 
         if (parsed.type === "ticker") {
           lastTickerAt = Date.now();
+          setCurrentPrice(parsed.code, parsed.trade_price);
         }
 
         wss.clients.forEach((client) => {
@@ -116,6 +118,8 @@ const webSocket = (server) => {
           heartbeatTimer = null;
         }
         if (upbitSocket !== socket) return;
+
+        clearCurrentPrices();
 
         if (socketOpenedAt !== null && Date.now() - socketOpenedAt >= 30000) {
           reconnectAttempts = 0;

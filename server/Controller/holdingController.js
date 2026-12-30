@@ -1,70 +1,49 @@
 const Hold = require("../Models/holdingModel");
 const Asset = require("../Models/assetModel")
-const { startWebSocket, getCurrentPrice, startAllCoinsWebSocket } = require("../utils/getTradePrice");
+const { getCurrentPrice } = require("../utils/getTradePrice");
 const Transaction = require("../Models/transactionModel");
 
 
 // *실시간 가격체크 후 체결
-const checkOrder = async(userId, market, avgTradePrice, amount, type) => {
-  try {
+const checkOrder = async(userId, order) => {
+  const currentPrice = getCurrentPrice(order.coinMarket)
 
-    startWebSocket(market)
+  if(!currentPrice) {
+    return
+  }
 
-    let retryCount = 0
-    let currentPrice
-    
-    while(retryCount < 10){
-      currentPrice = getCurrentPrice(market)
-      if(currentPrice){
-        break
-      }
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      retryCount++
-    }
+  // *매수 - 지정가가 현재가격보다 같거나 클 때
+  if(order.type === 'BUY' && currentPrice <= order.orderPrice){
+    await processOrder(userId, order)
+  }
 
-    if(!currentPrice) {
-      return
-    }
-    
-
-    if(!currentPrice){
-      return
-
-    }
-
-    // *매수 - 지정가가 현재가격보다 같거나 클 때
-    if(type === 'BUY' && currentPrice <= avgTradePrice){
-      await processOrder(userId, market, avgTradePrice, amount, type, currentPrice)
-    }
- 
-    // *매도 - 지정가가 현재가격보다 같거나 작을 때
-    if(type ==='SELL' && currentPrice >= avgTradePrice){
-      await processOrder(userId, market, avgTradePrice, amount, type, currentPrice)
-    }
-   
-  } catch (error) {
-    // console.log(error)
+  // *매도 - 지정가가 현재가격보다 같거나 작을 때
+  if(order.type === 'SELL' && currentPrice >= order.orderPrice){
+    await processOrder(userId, order)
   }
 }
 
 
 
 // * 주문처리
-const processOrder = async(userId, market, orderPrice, amount, type, currentPrice) => {
+const processOrder = async(userId, order) => {
+  const { coinMarket: market, orderPrice, orderQuantity: amount, type } = order
+
   try {
-    const holdingOrders = await Hold.findOne({userId})
-    if(!holdingOrders){
-      return 
-    }
-
-    const orderIndex = holdingOrders.orders.findIndex(order => order.coinMarket === market && order.status === 'PENDING' && order.type === type)
-
-    if(orderIndex === -1){
-      return 
-    }
-
-    const order = holdingOrders.orders[orderIndex]
     let userAsset = await Asset.findOne({userId})
+
+    if(type === 'SELL' && !userAsset?.coins.some(c => c.market === market)){
+      return
+    }
+
+    const claimed = await Hold.updateOne(
+      { userId, orders: { $elemMatch: { _id: order._id, status: 'PENDING' } } },
+      { $set: { 'orders.$.status': 'COMPLETED', 'orders.$.completedTime': new Date() } }
+    )
+
+    if(claimed.modifiedCount === 0){
+      return
+    }
 
     if(type === 'BUY'){
       if(!userAsset){
@@ -98,13 +77,7 @@ const processOrder = async(userId, market, orderPrice, amount, type, currentPric
 
       }
     }else if(type === 'SELL'){
-      if(!userAsset){
-        return 
-      }
       const coinIndex = userAsset.coins.findIndex(c => c.market === market)
-      if(coinIndex === -1){
-        return
-      }
       //*코인량 감소
       userAsset.coins[coinIndex].amount -= amount
       //*현금 추가
@@ -138,11 +111,6 @@ const processOrder = async(userId, market, orderPrice, amount, type, currentPric
       await transaction.save()
     }
 
-    holdingOrders.orders[orderIndex].status = 'COMPLETED'
-    holdingOrders.orders[orderIndex].completedTime = new Date().toISOString()
-    await holdingOrders.save()
-
-
   } catch (error) {
     console.error('errorro', error)
   }
@@ -152,75 +120,20 @@ const processOrder = async(userId, market, orderPrice, amount, type, currentPric
 // * 미체결 코인 실시간 검사
 const realTimeCheckOrder = async() => {
   try {
-    const allOrders = await Hold.find()
-    if(!allOrders) {
-      return
-    }
+    const allOrders = await Hold.find({ 'orders.status': 'PENDING' })
 
-    const allPendingCoins = []
     for(const holdingOrders of allOrders){
-      const pedingOrders = holdingOrders.orders.filter(order => order.status === 'PENDING')
-      for(const order of pedingOrders){
-        if(!allPendingCoins.includes(order.coinMarket)){
-          allPendingCoins.push(order.coinMarket)
+      for(const order of holdingOrders.orders){
+        if(order.status === 'PENDING'){
+          await checkOrder(holdingOrders.userId, order)
         }
       }
     }
-
-    if(allPendingCoins.length === 0){
-      return
-    }
-
-
-
-    await startAllCoinsWebSocket(allPendingCoins)
-
-    const checkInterval = setInterval(async() => {
-      try {
-        const orders = await Hold.find()
-        if(!orders){
-          clearInterval(checkInterval)
-          realTimeCheckOrder()
-          return
-        }
-
-        let pedingOrderExists = false
-
-        for(const holdingOrders of orders){
-          for(const order of holdingOrders.orders){
-            if(order.status === 'PENDING'){
-              pedingOrderExists = true
-              const currentPrice = getCurrentPrice(order.coinMarket)
-
-              if(currentPrice){
-                if ((order.type === 'BUY' && currentPrice <= order.orderPrice) || 
-                    (order.type === 'SELL' && currentPrice >= order.orderPrice)) {
-                      await processOrder(
-                        holdingOrders.userId,
-                        order.coinMarket,
-                        order.orderPrice,
-                        order.orderQuantity,
-                        order.type,
-                        currentPrice
-                      )
-                    }
-              }
-            }
-          }
-        }
-
-        if(!pedingOrderExists){
-          clearInterval(checkInterval)
-          realTimeCheckOrder()
-        }
-      } catch (error) {
-        console.error('realtime error', error)
-      }
-    }, 5000)
   } catch (error) {
-    console.error(error)
-    setTimeout(realTimeCheckOrder, 5000)
+    console.error('realtime error', error)
   }
+
+  setTimeout(realTimeCheckOrder, 5000)
 }
 realTimeCheckOrder()
 
@@ -237,7 +150,6 @@ const postBuyReserve = async (req, res) => {
     const { amount, avgBuyPrice, name } = req.body;
 
     const market = req.params.coinId;
-    const avgTradePrice = avgBuyPrice
     const totalCost = amount * avgBuyPrice
 
     const userAsset = await Asset.findOne({userId})
@@ -273,7 +185,7 @@ const postBuyReserve = async (req, res) => {
 
     await reserve.save();
 
-    await checkOrder(userId, market, avgTradePrice, amount, "BUY" )
+    await checkOrder(userId, reserve.orders.at(-1))
     
     return res.status(200).json({ message: "successful", reserve });
   } catch (error) {
@@ -294,8 +206,6 @@ const postSellReserve = async (req, res) => {
     const { name, amount, avgSellPrice } = req.body;
     const market = req.params.coinId;
 
-    const avgTradePrice = avgSellPrice
-
     let reserve = await Hold.findOne({ userId }).populate('userId')
     
     if (!reserve) {
@@ -315,7 +225,7 @@ const postSellReserve = async (req, res) => {
 
       await reserve.save();
 
-      await checkOrder(userId, market, avgTradePrice, amount, "SELL");
+      await checkOrder(userId, reserve.orders.at(-1));
 
       return res.status(200).json({message: 'success', reserve})
   } catch (error) {
