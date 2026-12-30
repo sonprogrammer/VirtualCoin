@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createChart, CandlestickSeries, IChartApi, ISeriesApi, IRange, Time } from "lightweight-charts";
 import { useParams } from "react-router-dom";
 import useGetChartData from "../../hooks/useGetChartData";
-import { debounce } from 'lodash';
+import debounce from 'lodash/debounce';
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from 'dayjs/plugin/timezone'

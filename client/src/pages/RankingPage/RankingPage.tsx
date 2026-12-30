@@ -1,5 +1,5 @@
 
-import { RankingComponent } from '../../components'
+import { RankingComponent } from '../../components/RankingComponent'
 
 const RankingPage = () => {
   return (

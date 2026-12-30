@@ -1,10 +1,20 @@
+import { lazy } from "react"
 import { Route, Routes } from "react-router-dom"
-import { AssetPage, CoinDetailPage, KakaoCallbackPage, LandingPage, LayoutPage, MainPage, NotfoundPage, RankingPage } from "./pages"
+import { KakaoCallbackPage } from "./pages/KakaoCallback"
+import { LandingPage } from "./pages/LandingPage"
+import { LayoutPage } from "./pages/LayoutPage"
+import { MainPage } from "./pages/MainPage"
+import { NotfoundPage } from "./pages/NotfoundPage"
 import ProtectNoUser from "./utils/ProtectNoUser"
 import 'react-toastify/dist/ReactToastify.css';
-import { KakaoInitializer, LoginCheck } from "./components";
+import { KakaoInitializer } from "./components/KakaoLogin";
+import { LoginCheck } from "./components/LoginCheck";
 import { useAxiosInterceptor } from "./hooks/auth/useGetRefresh";
 import { useInitializeAuth } from "./hooks/auth/useInitializeAuth";
+
+const AssetPage = lazy(() => import("./pages/AssetPage/AssetPage"))
+const CoinDetailPage = lazy(() => import("./pages/CoinDetailPage/CoinDetailPage"))
+const RankingPage = lazy(() => import("./pages/RankingPage/RankingPage"))
 
 
 

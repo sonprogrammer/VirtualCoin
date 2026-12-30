@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { StyledBox, StyledContainer, StyledContents, StyledTabs } from "./style"
-import { MyAsset, PendingComponent, TransactionComponent } from "../../components"
+import { MyAsset } from "../../components/MyAsset"
+import { PendingComponent } from "../../components/PendingComponent"
+import { TransactionComponent } from "../../components/TransactionComponent"
 
 type TabType = '보유자산' | '거래내역' | '미체결'
 const AssetPage = () => {

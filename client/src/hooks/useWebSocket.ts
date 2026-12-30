@@ -3,7 +3,7 @@ import { useRecoilValue, useSetRecoilState } from "recoil";
 import { CoinPrice } from "../context/CoinPrice";
 import { OrderBookData, orderBookMarketState, orderBookState } from "../context/orderBookState";
 
-import { throttle } from "lodash";
+import throttle from "lodash/throttle";
 import { getLatestPrice } from "../utils/getLatestPrice";
 import axiosInstance from "./auth/useGetRefresh";
 

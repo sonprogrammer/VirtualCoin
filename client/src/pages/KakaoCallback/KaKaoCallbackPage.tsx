@@ -4,7 +4,7 @@ import { useSetRecoilState } from 'recoil'
 import { toast } from 'react-toastify'
 import { accessTokenState, userState } from '../../context/userState'
 import axios from 'axios'
-import { LoginCheck } from '../../components'
+import { LoginCheck } from '../../components/LoginCheck'
 
 
 export function KakaoCallbackPage() {

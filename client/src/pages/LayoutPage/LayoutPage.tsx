@@ -1,5 +1,6 @@
 
-import { NavbarComponent } from '../../components'
+import { Suspense } from 'react'
+import { NavbarComponent } from '../../components/NavbarComponent'
 import { Outlet } from 'react-router-dom'
 import { StyledContaier, StyledNavbarWrapper, StyledOutletWrapper } from './style'
 import useWebSocket from '../../hooks/useWebSocket'
@@ -16,7 +17,13 @@ const LayoutPage = () => {
       </StyledNavbarWrapper>
 
       <StyledOutletWrapper className='outlet'>
-        <Outlet />
+        <Suspense fallback={
+          <div className="flex justify-center items-center h-full">
+            <div className="w-12 h-12 border-4 border-zinc-800 border-t-red-500 rounded-full animate-spin" />
+          </div>
+        }>
+          <Outlet />
+        </Suspense>
       </StyledOutletWrapper>
 
     </StyledContaier>

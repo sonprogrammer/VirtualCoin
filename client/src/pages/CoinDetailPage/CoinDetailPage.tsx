@@ -1,5 +1,8 @@
 import { useParams } from "react-router-dom"
-import { CoinChartGraphComponent, CoinVoiceComponent, DetailCoinInfoComponent, TradeComponent } from "../../components"
+import { CoinChartGraphComponent } from "../../components/CoinChartGraphComponent"
+import { CoinVoiceComponent } from "../../components/CoinVoiceComponent"
+import { DetailCoinInfoComponent } from "../../components/DetailCoinInfoComponent"
+import { TradeComponent } from "../../components/TradeComponent"
 import {  StyledChart, StyledContainer, StyledOrderBook, StyledOrderBookAndTrade, StyledTrade } from "./style";
 
 
