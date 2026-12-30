@@ -42,10 +42,20 @@ app.use('/api/asset', assetRouter);
 app.use('/api/transaction', transactionRouter);
 app.use('/api/holding', holdRouter)
 app.get('/api/coins/tickers', getRestCoinsTicker)
+
+let savedCoins = null
+let coinsSavedAt = 0
+
 app.get('/api/coins', async(req, res) => {
+  if(savedCoins && Date.now() - coinsSavedAt < 10 * 60 * 1000){
+    return res.json(savedCoins)
+  }
+
   try {
     const response = await axios.get('https://api.upbit.com/v1/market/all', { timeout: 5000 })
     const krwCoins = response.data.filter(coin => coin.market.startsWith("KRW-"));
+    savedCoins = krwCoins
+    coinsSavedAt = Date.now()
     res.json(krwCoins)
 
   } catch (error) {
