@@ -21,7 +21,7 @@ const getAllAssetData = async(req, res) => {
         }
         
         
-        let allUser = await Asset.find({}).populate('userId')
+        let allUser = await Asset.find({}).populate('userId', 'name')
 
 
         res.status(200).json({message: 'success', allUser})
