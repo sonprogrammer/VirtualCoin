@@ -9,24 +9,30 @@ import type { AxiosResponse } from "axios";
 import { CoinPrice } from "../context/CoinPrice";
 
 import useWebSocket from "./useWebSocket";
+import useGetOrderBook from "./useGetOrderBook";
 import axiosInstance from "./auth/useGetRefresh";
 
-vi.mock("./useGetRefresh", () => ({
+vi.mock("./auth/useGetRefresh", () => ({
   default: { get: vi.fn() }
 }));
 
 class MockWebSocket {
+  static OPEN = 1;
   static instances: MockWebSocket[] = [];
+  readyState = 0;
   onopen: (() => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onclose: (() => void) | null = null;
   close = vi.fn();
+  send = vi.fn();
 
   open() {
+    this.readyState = 1;
     this.onopen?.()
   }
 
   disconnect() {
+    this.readyState = 3;
     this.onclose?.()
   }
 
@@ -52,6 +58,16 @@ class MockWebSocket {
     } as MessageEvent);
   }
 
+  receiveOrderBook(code: string, price: number) {
+    this.onmessage?.({
+      data: JSON.stringify({
+        type: "orderbook",
+        code,
+        orderbook_units: [{ ask_price: price, ask_size: 1, bid_price: price, bid_size: 1 }]
+      })
+    } as MessageEvent);
+  }
+
   receiveStatus(type: "upstream_connected" | "upstream_disconnected") {
   this.onmessage?.({
     data: JSON.stringify({ type })
@@ -64,6 +80,20 @@ function TestComponent() {
   const prices = useRecoilValue(CoinPrice);
   return <pre data-testid="prices">{JSON.stringify(prices)}</pre>;
 }
+
+function OrderBookViewer({ market }: { market: string }) {
+  const { orderBook } = useGetOrderBook(market);
+  return <pre data-testid="orderbook">{JSON.stringify(orderBook)}</pre>;
+}
+
+function OrderBookApp({ market }: { market: string | null }) {
+  useWebSocket();
+  return market ? <OrderBookViewer market={market} /> : null;
+}
+
+const getOrderBook = () => JSON.parse(screen.getByTestId("orderbook").textContent || "null");
+
+const getWatched = (ws: MockWebSocket) => ws.send.mock.calls.map(([message]) => JSON.parse(message));
 
 const getPrices = () => JSON.parse(screen.getByTestId("prices").textContent || "{}");
 
@@ -392,4 +422,66 @@ describe("실제 useWebSocket 훅 테스트", () => {
 
     expect(axiosInstance.get).toHaveBeenCalledTimes(2)
   })
+
+  it("보고 있는 코인을 서버에 알리고 재연결 후에도 다시 알린다", async () => {
+    const app = (market: string | null) => <RecoilRoot><OrderBookApp market={market} /></RecoilRoot>
+    const { rerender } = render(app("KRW-BTC"))
+
+    expect(MockWebSocket.instances).toHaveLength(1)
+    const ws = MockWebSocket.instances[0]
+    expect(ws.send).not.toHaveBeenCalled()
+
+    act(() => ws.open())
+    expect(getWatched(ws)).toEqual([{ type: "watch_orderbook", market: "KRW-BTC" }])
+
+    await act(async () => rerender(app("KRW-ETH")))
+    expect(getWatched(ws).at(-1)).toEqual({ type: "watch_orderbook", market: "KRW-ETH" })
+
+    act(() => ws.disconnect())
+    await act(async () => {
+      vi.advanceTimersByTime(1000)
+    })
+
+    expect(MockWebSocket.instances).toHaveLength(2)
+    const nextWs = MockWebSocket.instances[1]
+    await act(async () => nextWs.open())
+    expect(getWatched(nextWs)).toEqual([{ type: "watch_orderbook", market: "KRW-ETH" }])
+
+    await act(async () => rerender(app(null)))
+    expect(getWatched(nextWs).at(-1)).toEqual({ type: "watch_orderbook", market: null })
+  });
+
+  it("보고 있는 코인의 호가만 반영하고 코인이 바뀌면 이전 호가를 비운다", async () => {
+    vi.mocked(axiosInstance.get).mockResolvedValue({
+      data: {
+        "KRW-BTC": { ...createPrice(100, 100), prev_closing_price: 100 },
+        "KRW-ETH": { ...createPrice(100, 100), prev_closing_price: 100 }
+      }
+    } as AxiosResponse)
+
+    const app = (market: string) => <RecoilRoot><OrderBookApp market={market} /></RecoilRoot>
+    const { rerender } = render(app("KRW-BTC"))
+    const ws = MockWebSocket.instances[0]
+    await act(async () => ws.open())
+
+    act(() => ws.receiveOrderBook("KRW-ETH", 200))
+    expect(getOrderBook()).toBeNull()
+
+    act(() => {
+      ws.receiveOrderBook("KRW-BTC", 110)
+      ws.receiveOrderBook("KRW-BTC", 120)
+    })
+    expect(getOrderBook().bids[0].price).toBe(110)
+
+    await act(async () => {
+      vi.advanceTimersByTime(200)
+    })
+    expect(getOrderBook().bids[0]).toEqual({ price: 120, quantity: 1, changeRate: 20 })
+
+    await act(async () => rerender(app("KRW-ETH")))
+    expect(getOrderBook()).toBeNull()
+
+    act(() => ws.receiveOrderBook("KRW-ETH", 90))
+    expect(getOrderBook().asks[0]).toEqual({ price: 90, quantity: 1, changeRate: -10 })
+  });
 });

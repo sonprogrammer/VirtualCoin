@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useSetRecoilState } from "recoil";
+import { useRecoilValue, useSetRecoilState } from "recoil";
 import { CoinPrice } from "../context/CoinPrice";
+import { OrderBookData, orderBookMarketState, orderBookState } from "../context/orderBookState";
 
 import { throttle } from "lodash";
 import { getLatestPrice } from "../utils/getLatestPrice";
@@ -32,10 +33,18 @@ interface TickerData {
   timestamp: number
 }
 
+const watchOrderBook = (ws: WebSocket, market: string | null) => {
+  ws.send(JSON.stringify({ type: "watch_orderbook", market }))
+}
 
 const useWebSocket = () => {
   const setPrices = useSetRecoilState(CoinPrice)
   const pendingPrices = useRef(new Map<string, PriceData>())
+
+  const setOrderBook = useSetRecoilState(orderBookState)
+  const orderBookMarket = useRecoilValue(orderBookMarketState)
+  const orderBookMarketRef = useRef(orderBookMarket)
+  const wsRef = useRef<WebSocket | null>(null)
 
   const throttledSetPrices = useMemo(() =>
     throttle(() => {
@@ -54,6 +63,19 @@ const useWebSocket = () => {
         return next
       })
     }, 300, { leading: false, trailing: true }), [setPrices])
+
+  const throttledSetOrderBook = useMemo(() =>
+    throttle((data: OrderBookData) => setOrderBook(data), 200), [setOrderBook])
+
+  useEffect(() => {
+    orderBookMarketRef.current = orderBookMarket
+    throttledSetOrderBook.cancel()
+    setOrderBook(null)
+
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      watchOrderBook(wsRef.current, orderBookMarket)
+    }
+  }, [orderBookMarket, setOrderBook, throttledSetOrderBook])
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -107,11 +129,16 @@ const useWebSocket = () => {
       if (isUnmounted) return
 
       ws = new WebSocket(import.meta.env.VITE_WS_URL)
+      wsRef.current = ws
 
       ws.onopen = () => {
         if (isUnmounted) return
         reconnectAttempts = 0
         console.log("WebSocket 연결 성공")
+
+        if (ws && orderBookMarketRef.current) {
+          watchOrderBook(ws, orderBookMarketRef.current)
+        }
 
         if (hasConnected) {
           void fetchRestPrice();
@@ -123,7 +150,7 @@ const useWebSocket = () => {
       ws.onmessage = (e) => {
         if (isUnmounted) return
         try {
-          const data: TickerData | { type: 'upstream_connected' | 'upstream_disconnected' } = JSON.parse(e.data)
+          const data: TickerData | OrderBookData | { type: 'upstream_connected' | 'upstream_disconnected' } = JSON.parse(e.data)
 
           if (data.type === 'upstream_disconnected') {
             upstreamStatus = 'disconnected'
@@ -142,6 +169,12 @@ const useWebSocket = () => {
             return
           }
 
+          if (data.type === 'orderbook') {
+            if (data.code === orderBookMarketRef.current) {
+              throttledSetOrderBook(data)
+            }
+            return
+          }
 
           if (data.type !== "ticker") return;
 
@@ -201,9 +234,10 @@ const useWebSocket = () => {
       if (reconnectTimer) clearTimeout(reconnectTimer)
       ws?.close()
       throttledSetPrices.cancel()
+      throttledSetOrderBook.cancel()
       pendingPrices.current.clear()
     };
-  }, [setPrices, throttledSetPrices]);
+  }, [setPrices, throttledSetPrices, throttledSetOrderBook]);
 
   return null;
 };
