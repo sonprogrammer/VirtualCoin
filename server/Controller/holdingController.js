@@ -374,7 +374,7 @@ const postDeleteOrder = async(req, res) => {
 
       const orderIds = new Set(orderId.map(id => id.toString()))
 
-      const deleteOrders = pending.orders.filter(order => orderIds.has(order._id.toString()))
+      const deleteOrders = pending.orders.filter(order => order.status === 'PENDING' && orderIds.has(order._id.toString()))
 
       const deleteBuyOrders = deleteOrders.filter(order => order.type === 'BUY')
 
@@ -391,7 +391,7 @@ const postDeleteOrder = async(req, res) => {
       }
 
 
-      pending.orders = pending.orders.filter(order => !orderIds.has(order._id.toString()));
+      pending.orders = pending.orders.filter(order => order.status !== 'PENDING' || !orderIds.has(order._id.toString()));
       await pending.save();
 
       return res.status(200).json({message: 'success', pending})
