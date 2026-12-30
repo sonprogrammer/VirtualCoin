@@ -1,6 +1,6 @@
 const WebSocket = require("ws");
 const axios = require("axios");
-const { setCurrentPrice, clearCurrentPrices } = require("./utils/getTradePrice");
+const { setMarketCount, setTicker, clearTickers } = require("./utils/getTradePrice");
 
 const webSocket = (server) => {
   const wss = new WebSocket.Server({ server });
@@ -37,6 +37,7 @@ const webSocket = (server) => {
       const krwMarkets = res.data
                             .filter((item) => item.market.startsWith("KRW-"))
                             .map((item) => item.market);
+      setMarketCount(krwMarkets.length);
 
       const socket = new WebSocket("wss://api.upbit.com/websocket/v1", { handshakeTimeout: 5000 });
       let socketOpenedAt = null;
@@ -100,7 +101,7 @@ const webSocket = (server) => {
 
         if (parsed.type === "ticker") {
           lastTickerAt = Date.now();
-          setCurrentPrice(parsed.code, parsed.trade_price);
+          setTicker(parsed.code, parsed);
         }
 
         wss.clients.forEach((client) => {
@@ -119,7 +120,7 @@ const webSocket = (server) => {
         }
         if (upbitSocket !== socket) return;
 
-        clearCurrentPrices();
+        clearTickers();
 
         if (socketOpenedAt !== null && Date.now() - socketOpenedAt >= 30000) {
           reconnectAttempts = 0;
