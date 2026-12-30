@@ -91,16 +91,21 @@ const CoinTradeForm = ({ name }: CoinTradeFormProps) => {
         return
       }
       if (coinEName && coinName  && orderAmount <= availableAmount) {
-        toast.success(`매도 주문 완료`, {
-          autoClose: 1000,
-          hideProgressBar: true,
-        });
-
         postSellTrade({
           market: coinEName,
           name: coinName.korean_name,
           amount: orderAmount,
           avgSellPrice: tradePrice,
+        }, {
+          onSuccess: () => {
+            toast.success(`매도 주문 완료`, {
+              autoClose: 1000,
+              hideProgressBar: true,
+            });
+          },
+          onError: () => {
+            toast.error('매도 주문에 실패했습니다. 미체결 수량을 확인하세요')
+          }
         })
         refetch()
       }
@@ -114,15 +119,21 @@ const CoinTradeForm = ({ name }: CoinTradeFormProps) => {
         return
       }
       if (coinEName && coinName?.korean_name  && orderAmount > 0) {
-        toast.success(`매수 주문 완료`, {
-          autoClose: 1000,
-          hideProgressBar: true,
-        });
         postBuyTrade({
           market: coinEName,
           name: coinName.korean_name,
           amount: orderAmount,
           avgBuyPrice: tradePrice,
+        }, {
+          onSuccess: () => {
+            toast.success(`매수 주문 완료`, {
+              autoClose: 1000,
+              hideProgressBar: true,
+            });
+          },
+          onError: () => {
+            toast.error('매수 주문에 실패했습니다. 잔액을 확인하세요')
+          }
         });
         refetch()
       } else {

@@ -4,6 +4,12 @@ const { getCurrentPrice } = require("../utils/getTradePrice");
 const Transaction = require("../Models/transactionModel");
 
 
+const isPositive = (value) => Number.isFinite(value) && value > 0
+
+const getCoinAmount = (asset, market) => asset?.coins.find(c => c.market === market)?.amount ?? 0
+
+const hasEnough = (owned, amount) => owned - amount > -1e-8
+
 const retryOnConflict = async(task) => {
   while(true){
     try {
@@ -43,7 +49,7 @@ const processOrder = async(userId, order) => {
   try {
     const asset = await Asset.findOne({userId})
 
-    if(type === 'SELL' && !asset?.coins.some(c => c.market === market)){
+    if(type === 'SELL' && !hasEnough(getCoinAmount(asset, market), amount)){
       return
     }
 
@@ -56,7 +62,7 @@ const processOrder = async(userId, order) => {
       return
     }
 
-    await retryOnConflict(async() => {
+    const isApplied = await retryOnConflict(async() => {
       let userAsset = await Asset.findOne({userId})
 
       if(type === 'BUY'){
@@ -91,6 +97,8 @@ const processOrder = async(userId, order) => {
 
         }
       }else if(type === 'SELL'){
+        if(!hasEnough(getCoinAmount(userAsset, market), amount)) return false
+
         const coinIndex = userAsset.coins.findIndex(c => c.market === market)
         //*코인량 감소
         userAsset.coins[coinIndex].amount -= amount
@@ -102,6 +110,14 @@ const processOrder = async(userId, order) => {
 
       }
     })
+
+    if(isApplied === false){
+      await Hold.updateOne(
+        { userId, 'orders._id': order._id },
+        { $set: { 'orders.$.status': 'PENDING', 'orders.$.completedTime': null } }
+      )
+      return
+    }
 
     // *거래내역 모델에 추가
     const newTransaction = {
@@ -157,6 +173,10 @@ const postBuyReserve = async (req, res) => {
   
   try {
     const { amount, avgBuyPrice, name } = req.body;
+
+    if(!isPositive(amount) || !isPositive(avgBuyPrice)){
+      return res.status(400).json({message: 'invalid order'})
+    }
 
     const market = req.params.coinId;
     const totalCost = amount * avgBuyPrice
@@ -214,12 +234,26 @@ const postSellReserve = async (req, res) => {
   
   try {
     const { name, amount, avgSellPrice } = req.body;
+
+    if(!isPositive(amount) || !isPositive(avgSellPrice)){
+      return res.status(400).json({message: 'invalid order'})
+    }
+
     const market = req.params.coinId;
 
     let reserve = await Hold.findOne({ userId }).populate('userId')
     
     if (!reserve) {
       reserve = new Hold({ userId, orders: [] });
+    }
+
+    const asset = await Asset.findOne({userId})
+    const reservedAmount = reserve.orders
+      .filter(order => order.status === 'PENDING' && order.type === 'SELL' && order.coinMarket === market)
+      .reduce((acc, order) => acc + order.orderQuantity, 0)
+
+    if(!hasEnough(getCoinAmount(asset, market) - reservedAmount, amount)){
+      return res.status(400).json({message: 'not enough coin'})
     }
 
     reserve.orders.push({
