@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import axiosInstance from "./auth/useGetRefresh";
 import { useRecoilValue } from "recoil";
 import { userState } from "../context/userState";
@@ -33,13 +33,28 @@ const getTransaction = async(): Promise<AllTransactionResponse> => {
     return res.data
 }
 
+const countOrders = (data: AllTransactionResponse | undefined, status: Order['status']) =>
+    data?.allTransaction.orders.filter(order => order.status === status).length ?? 0
 
 const useGetAllTransaction = () => {
   const user = useRecoilValue(userState)
+  const queryClient = useQueryClient()
+  const queryKey = ['allTransaction', user?._id]
+
     return useQuery({
-        queryKey: ['allTransaction', user?._id],
-        queryFn: getTransaction,
-        enabled: !!user && !!user._id
+        queryKey,
+        queryFn: async () => {
+            const prev = queryClient.getQueryData<AllTransactionResponse>(queryKey)
+            const data = await getTransaction()
+
+            if (prev && countOrders(data, 'COMPLETED') > countOrders(prev, 'COMPLETED')) {
+                queryClient.invalidateQueries({ queryKey: ['asset', user?._id] })
+            }
+
+            return data
+        },
+        enabled: !!user && !!user._id,
+        refetchInterval: (query) => countOrders(query.state.data, 'PENDING') ? 5000 : false
     })
 }
 

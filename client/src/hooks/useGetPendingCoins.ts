@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import axiosInstance from "./auth/useGetRefresh";
 import { useRecoilValue } from "recoil";
 import { userState } from "../context/userState";
@@ -25,10 +25,23 @@ const getPendingCoins = async():Promise<PendingOrder[]> => {
 
 const useGetPendingCoins = () => {
     const user = useRecoilValue(userState)
+    const queryClient = useQueryClient()
+    const queryKey = ['pendingCoins', user?._id]
+
     return useQuery({
-        queryKey: ['pendingCoins', user?._id],
-        queryFn: getPendingCoins,
-        enabled: !!user && !!user._id
+        queryKey,
+        queryFn: async () => {
+            const prev = queryClient.getQueryData<PendingOrder[]>(queryKey)
+            const orders = await getPendingCoins()
+
+            if (prev?.some(prevOrder => !orders.some(order => order._id === prevOrder._id))) {
+                queryClient.invalidateQueries({ queryKey: ['asset', user?._id] })
+            }
+
+            return orders
+        },
+        enabled: !!user && !!user._id,
+        refetchInterval: (query) => query.state.data?.length ? 5000 : false
     })
 }
 
